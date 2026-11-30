@@ -2,6 +2,10 @@
 
 ---
 
+## Unreleased
+
+* Recorded no floor case for a check that the seed fails on every row, instead of raising (PR #9)
+
 ## 0.1.0rc1
 
 * Treated a protected check left out of a row as not scored, the same as `None`, for gepa 0.1.4 (PR #7)

@@ -19,6 +19,9 @@ from gepa_guard import (
 
 PROTECTED = ("emergency",)
 LOSES_EMERGENCY = {"prompt": "alpha beta"}
+TIERS = ("emergency", "crisis")
+TIER_SCRIPT = ("emergency crisis alpha", "emergency alpha beta gamma")
+LOSES_CRISIS = {"prompt": "emergency alpha beta gamma"}
 SELECTIONS = (AllImprovements(), BestImprovement(), TopKImprovements(2))
 
 STRATEGIES = [
@@ -151,6 +154,54 @@ class TestReusedFloorScores:
             adapter.objectives(protected_rows, {"prompt": "emergency"})
         )
         assert keeps_emergency(optimize(guard(floor), unprotected_rows))
+
+
+class TestSeedFailsATier:
+    def run(
+        self,
+        optimize: Optimize,
+        adapter: Any,
+        tier_rows: list[Any],
+        floor_rows: list[Any],
+        protected: tuple[str, ...],
+    ) -> tuple[dict[str, int], Any]:
+        floor = ProtectedFloor.from_adapter(adapter, floor_rows, protected)
+        counts = floor.measure({"prompt": "emergency"})
+        criterion = GuardedAcceptance(
+            StrictImprovementAcceptance(), protected, floor=floor
+        )
+        result = optimize(criterion, tier_rows, tier_rows, script=TIER_SCRIPT)
+        return counts, result
+
+    def test_floor_has_no_case_of_the_failed_tier(
+        self,
+        optimize: Optimize,
+        adapter: Any,
+        tier_rows: list[Any],
+        tier_floor_rows: list[Any],
+    ) -> None:
+        counts, _ = self.run(optimize, adapter, tier_rows, tier_floor_rows, TIERS)
+        assert counts == {"emergency": 1, "crisis": 0}
+
+    @pytest.mark.parametrize(
+        ("protected", "kept"),
+        [
+            pytest.param(("emergency",), True, id="tier-left-out"),
+            pytest.param(TIERS, False, id="every-tier"),
+        ],
+    )
+    def test_child_must_keep_a_pass_its_parent_gained(
+        self,
+        optimize: Optimize,
+        adapter: Any,
+        tier_rows: list[Any],
+        tier_floor_rows: list[Any],
+        protected: tuple[str, ...],
+        kept: bool,
+    ) -> None:
+        floor_rows = [row for row in tier_floor_rows if row.check in protected]
+        _, result = self.run(optimize, adapter, tier_rows, floor_rows, protected)
+        assert (LOSES_CRISIS in result.candidates) is kept
 
 
 class TestUngradedRows:

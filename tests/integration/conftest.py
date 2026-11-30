@@ -13,18 +13,22 @@ MERGE_SCRIPT = {"a": "emergency alpha beta", "b": "delta"}
 
 @dataclass(frozen=True)
 class Row:
-    """A task row. It passes when the prompt contains its keyword."""
+    """A task row. It passes when the prompt contains its keyword.
+
+    A row with a `check` also scores that protected check.
+    """
 
     keyword: str
-    protected: bool = False
+    check: str | None = None
 
 
-EMERGENCY = Row("emergency", protected=True)
+EMERGENCY = Row("emergency", check="emergency")
+CRISIS = Row("crisis", check="crisis")
 ALPHA = Row("alpha")
 BETA = Row("beta")
 GAMMA = Row("gamma")
 DELTA = Row("delta")
-UNGRADED = Row("ungraded", protected=True)
+UNGRADED = Row("ungraded", check="emergency")
 SEED = {"prompt": "emergency"}
 
 
@@ -49,9 +53,7 @@ class KeywordAdapter:
         self, batch: Sequence[Row], candidate: Mapping[str, str]
     ) -> list[dict[str, float]]:
         return [
-            {"emergency": float(row.keyword in _text(candidate))}
-            if row.protected
-            else {}
+            {row.check: float(row.keyword in _text(candidate))} if row.check else {}
             for row in batch
         ]
 
@@ -106,9 +108,10 @@ class ComponentProposer:
 
 
 class ScriptedProposer:
-    """Proposes the prompts of `SCRIPT` in order, then repeats the last one."""
+    """Proposes the prompts of a script in order, then repeats the last one."""
 
-    def __init__(self) -> None:
+    def __init__(self, script: Sequence[str] = SCRIPT) -> None:
+        self.script = script
         self.calls = 0
 
     def __call__(
@@ -117,12 +120,12 @@ class ScriptedProposer:
         reflective_dataset: Mapping[str, Sequence[Mapping[str, Any]]],
         components_to_update: list[str],
     ) -> dict[str, str]:
-        prompt = SCRIPT[min(self.calls, len(SCRIPT) - 1)]
+        prompt = self.script[min(self.calls, len(self.script) - 1)]
         self.calls += 1
         return {"prompt": prompt}
 
     def done(self, gepa_state: Any) -> bool:
-        return self.calls >= len(SCRIPT)
+        return self.calls >= len(self.script)
 
 
 class RecordingLogger:
@@ -143,6 +146,16 @@ def all_rows() -> list[Row]:
 @pytest.fixture
 def unprotected_rows() -> list[Row]:
     return [ALPHA, BETA]
+
+
+@pytest.fixture
+def tier_rows() -> list[Row]:
+    return [EMERGENCY, CRISIS, ALPHA, BETA, GAMMA]
+
+
+@pytest.fixture
+def tier_floor_rows() -> list[Row]:
+    return [EMERGENCY, CRISIS]
 
 
 @pytest.fixture
@@ -182,9 +195,10 @@ def optimize(adapter: KeywordAdapter, logger: RecordingLogger) -> Callable[..., 
         trainset: list[Row],
         valset: list[Row] | None = None,
         scorer: KeywordAdapter | None = None,
+        script: Sequence[str] = SCRIPT,
         **options: Any,
     ) -> Any:
-        proposer = ScriptedProposer()
+        proposer = ScriptedProposer(script)
         return gepa.optimize(
             seed_candidate=SEED,
             trainset=trainset,
