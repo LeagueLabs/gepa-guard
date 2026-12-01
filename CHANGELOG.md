@@ -1,17 +1,13 @@
 # gepa-guard CHANGELOG
 
-## Unreleased
+---
+
+## 0.1.0rc1
 
 * Treated a protected check left out of a row as not scored, the same as `None`, for gepa 0.1.4 (PR #7)
-
-## 0.1.0a2
-
 * Ran CodeQL on each change and signed the release files with sigstore (PR #5)
 * Added `measure_scores` and row `ids` to the floor to reuse known scores (PR #4)
 * Treated a `None` protected score as not scored, never as a pass, and added `UnscoredCheckError` (PR #3)
-
-## 0.1.0a1
-
 * Added `GuardedAcceptance`, which rejects a candidate that loses a protected pass of its parent
 * Added `ProtectedFloor` and `FloorConfig` to check fixed protected rows in batches or through an adapter
 * Added `VetoStats`, `Regression` and `FloorRegression` to record every decision
