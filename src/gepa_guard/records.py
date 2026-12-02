@@ -66,6 +66,9 @@ class VetoStats:
         Protected passes of the parent compared in the minibatch, per check.
     regressed : collections.Counter
         Protected regressions found in the minibatch or the floor, per check.
+    vetoed_floor_unverifiable : int
+        Proposals rejected because the floor had no score for a pass of the
+        reference. They are also counted in `vetoed_unverifiable`.
     """
 
     proposals: int = 0
@@ -77,6 +80,7 @@ class VetoStats:
     vetoed_subsample_base_accepted: int = 0
     checked: Counter[str] = field(default_factory=Counter)
     regressed: Counter[str] = field(default_factory=Counter)
+    vetoed_floor_unverifiable: int = 0
 
     @property
     def vetoed_by_guard(self) -> int:
@@ -108,6 +112,7 @@ class VetoStats:
             "vetoed_subsample": self.vetoed_subsample,
             "vetoed_floor": self.vetoed_floor,
             "vetoed_unverifiable": self.vetoed_unverifiable,
+            "vetoed_floor_unverifiable": self.vetoed_floor_unverifiable,
             "vetoed_by_base": self.vetoed_by_base,
             "vetoed_subsample_base_accepted": self.vetoed_subsample_base_accepted,
             "overrode_base": self.overrode_base,

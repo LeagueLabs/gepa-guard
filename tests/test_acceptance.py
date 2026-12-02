@@ -137,14 +137,16 @@ class TestShouldAccept:
         self, guard: GuardedAcceptance, unverifiable_proposal: Any
     ) -> None:
         assert not guard.should_accept(unverifiable_proposal, STATE)
-        assert guard.stats.vetoed_unverifiable == 1
+        stats = guard.stats
+        assert (stats.vetoed_unverifiable, stats.vetoed_floor_unverifiable) == (1, 0)
 
     def test_missing_candidate_with_floor_is_unverifiable(
         self, guard: GuardedAcceptance, clean_proposal: Any
     ) -> None:
         clean_proposal.candidate = {}
         assert not guard.should_accept(clean_proposal, STATE)
-        assert guard.stats.vetoed_unverifiable == 1
+        stats = guard.stats
+        assert (stats.vetoed_unverifiable, stats.vetoed_floor_unverifiable) == (1, 0)
 
     def test_base_rejection_skips_floor(
         self,
@@ -190,7 +192,12 @@ class TestShouldAccept:
     ) -> None:
         proposal = make_proposal([{}], [{}], text=text)
         assert not guard.should_accept(proposal, STATE)
-        assert (guard.stats.vetoed_unverifiable, guard.stats.vetoed_floor) == (1, 0)
+        stats = guard.stats
+        assert (
+            stats.vetoed_unverifiable,
+            stats.vetoed_floor_unverifiable,
+            stats.vetoed_floor,
+        ) == (1, 1, 0)
         expected = "could not be verified (no score for 'emergency' at floor row 0)"
         assert expected in guard.reject_reason(proposal, STATE)
 

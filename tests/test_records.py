@@ -31,8 +31,13 @@ class TestRegressionRecords:
 
 
 class TestVetoStats:
-    def test_starts_at_zero(self) -> None:
-        assert VetoStats().as_dict()["proposals"] == 0
+    @pytest.mark.parametrize("name", ["proposals", "vetoed_floor_unverifiable"])
+    def test_starts_at_zero(self, name: str) -> None:
+        assert VetoStats().as_dict()[name] == 0
+
+    def test_keeps_the_positional_order(self) -> None:
+        stats = VetoStats(1, 2, 3, 4, 5, 6, 7)
+        assert (stats.vetoed_by_base, stats.vetoed_floor_unverifiable) == (6, 0)
 
     def test_overrode_base_counts_floor_and_overridden_minibatch_vetoes(self) -> None:
         stats = VetoStats(
@@ -62,6 +67,7 @@ class TestVetoStats:
             "vetoed_subsample",
             "vetoed_floor",
             "vetoed_unverifiable",
+            "vetoed_floor_unverifiable",
             "vetoed_by_base",
             "vetoed_subsample_base_accepted",
             "overrode_base",

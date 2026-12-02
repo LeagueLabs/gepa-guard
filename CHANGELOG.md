@@ -2,6 +2,7 @@
 
 ---
 
+* Added `VetoStats.vetoed_floor_unverifiable` to count unscored floor checks apart from the minibatch ones (PR #13)
 * Reported every regressed row of the floor batch, not only the first (PR #12)
 * Stopped the run with `ValueError` when the seed has no `valset` score for a protected name (PR #11)
 * Recorded no floor case for a check that the seed fails on every row, instead of raising (PR #10)
