@@ -181,6 +181,12 @@ override GEPA.
   protected check. `ProtectedFloor.measure` raises `ValueError` for a check
   that no row scores, for example a misspelled name. A check that the seed
   fails on every row is allowed.
+- **A `valset` score for each protected check.** At least one `valset` row
+  must score each protected check. The guard raises `ValueError` at its first
+  decision when the seed has no `valset` score for a protected name, for
+  example a misspelled name. A check that the seed fails on every row is
+  allowed. A custom `val_evaluation_policy` can score the seed on only part
+  of the `valset`. That part must still score each protected check.
 - **No merges.** gepa accepts merged candidates without the acceptance
   criterion. Keep `use_merge=False`, the default of `gepa.optimize`. With
   `optimize_anything`, leave `GEPAConfig.merge` unset. If the gepa state holds

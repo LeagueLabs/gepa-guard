@@ -123,13 +123,16 @@ class GuardedAcceptance:
             If the gepa state holds a merged candidate. gepa accepts merges
             without the guard.
         ValueError
-            If the floor's evaluator returns a wrong result. See
+            If the gepa state shows that no ``valset`` row of the seed has a
+            score for a protected check, for example a misspelled name. Also
+            if the floor's evaluator returns a wrong result. See
             `ProtectedFloor.regressions`.
         """
         with self._lock:
             merged = _merged_candidate(state)
             if merged is not None:
                 raise UnguardedMergeError(merged)
+            _check_seed_scores(state, self.protected)
             decision = self._decide(proposal, state)
             self._pending.pop(id(proposal), None)
             if not decision.accepted:
@@ -233,6 +236,22 @@ def _check_floor(floor: ProtectedFloor, protected: tuple[str, ...]) -> None:
         raise ValueError(
             f"the floor protects {floor.protected} but the guard protects "
             f"{protected}. Use the same names."
+        )
+
+
+def _check_seed_scores(state: Any, protected: Sequence[str]) -> None:
+    """Raise when the seed has no valset score for a protected name.
+
+    A state without this record is not checked.
+    """
+    scores = getattr(state, "prog_candidate_objective_scores", None)
+    if not scores:
+        return
+    missing = ", ".join(repr(name) for name in protected if name not in scores[0])
+    if missing:
+        raise ValueError(
+            f"the seed has no valset score for {missing}. "
+            "Check the protected names and the evaluate function."
         )
 
 

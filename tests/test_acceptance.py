@@ -354,6 +354,61 @@ class TestMerges:
         assert guard.stats.proposals == 0
 
 
+class TestSeedScores:
+    @pytest.mark.parametrize(
+        ("names", "seed", "missing"),
+        [
+            pytest.param(("emergncy",), {"emergency": 1.0}, "'emergncy'", id="typo"),
+            pytest.param(
+                ("emergency", "encoding"), {"emergency": 0.5}, "'encoding'", id="one"
+            ),
+            pytest.param(("emergency",), {}, "'emergency'", id="no-objectives"),
+        ],
+    )
+    def test_unscored_name_stops_the_run(
+        self,
+        accepting: Any,
+        clean_proposal: Any,
+        seed_state: Any,
+        names: tuple[str, ...],
+        seed: dict[str, float],
+        missing: str,
+    ) -> None:
+        guard = GuardedAcceptance(accepting, names)
+        with pytest.raises(ValueError, match=f"no valset score for {missing}"):
+            guard.should_accept(clean_proposal, seed_state(seed))
+
+    def test_stops_every_decision_without_counting(
+        self, accepting: Any, clean_proposal: Any, seed_state: Any
+    ) -> None:
+        guard = GuardedAcceptance(accepting, ("emergncy",))
+        state = seed_state({"emergency": 1.0})
+        for _ in range(2):
+            with pytest.raises(ValueError, match="'emergncy'"):
+                guard.should_accept(clean_proposal, state)
+        assert guard.stats.proposals == accepting.calls == 0
+
+    @pytest.mark.parametrize(
+        "seed", [{"emergency": 1.0}, {"emergency": 0.0, "core": 0.4}]
+    )
+    def test_scored_name_passes(
+        self,
+        accepting: Any,
+        clean_proposal: Any,
+        seed_state: Any,
+        seed: dict[str, float],
+    ) -> None:
+        guard = GuardedAcceptance(accepting, ("emergency",))
+        assert guard.should_accept(clean_proposal, seed_state(seed))
+
+    @pytest.mark.parametrize("state", [STATE, None])
+    def test_skips_a_state_without_seed_scores(
+        self, accepting: Any, clean_proposal: Any, state: Any
+    ) -> None:
+        guard = GuardedAcceptance(accepting, ("emergncy",))
+        assert guard.should_accept(clean_proposal, state)
+
+
 class TestReusedScores:
     @pytest.fixture
     def id_floor(
