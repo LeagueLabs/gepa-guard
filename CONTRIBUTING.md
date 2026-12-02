@@ -127,8 +127,8 @@ This applies to documentation, docstrings and comments.
   `gepa_guard`, not from its modules.
 - Modules, functions and attributes whose names start with `_` are private.
 - The project uses [semantic versioning](https://semver.org/).
-- Each pull request adds one line under "Unreleased" in `CHANGELOG.md`,
-  with its number, for example `(PR #12)`. A pull request with several
+- Each pull request adds one line to `CHANGELOG.md`, right below the `---`
+  line, with its number, for example `(PR #12)`. A pull request with several
   changes sums them up in that one line.
 
 ## Commits and pull requests

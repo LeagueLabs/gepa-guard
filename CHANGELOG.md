@@ -2,8 +2,7 @@
 
 ---
 
-## Unreleased
-
+* Stopped the run with `ValueError` when the seed has no `valset` score for a protected name (PR #11)
 * Recorded no floor case for a check that the seed fails on every row, instead of raising (PR #10)
 
 ## 0.1.0rc1

@@ -204,6 +204,13 @@ class TestSeedFailsATier:
         assert (LOSES_CRISIS in result.candidates) is kept
 
 
+class TestMisspelledName:
+    def test_stops_the_run(self, optimize: Optimize, all_rows: list[Any]) -> None:
+        criterion = GuardedAcceptance(StrictImprovementAcceptance(), ("emergncy",))
+        with pytest.raises(ValueError, match="no valset score for 'emergncy'"):
+            optimize(criterion, all_rows)
+
+
 class TestUngradedRows:
     def test_runs_with_an_ungraded_valset_row(
         self,

@@ -35,6 +35,13 @@ class Lineage:
     parent_program_for_candidate: list[list[int | None]]
 
 
+@dataclass
+class ObjectiveRecord:
+    """Stand-in for the objective record of gepa's GEPAState."""
+
+    prog_candidate_objective_scores: list[dict[str, float]]
+
+
 class FixedBase:
     """Base criterion with a fixed answer that counts its calls."""
 
@@ -193,6 +200,14 @@ def meeting_base() -> MeetingBase:
 @pytest.fixture
 def meeting_model(table: dict[str, dict[str, dict[str, float | None]]]) -> MeetingModel:
     return MeetingModel(table)
+
+
+@pytest.fixture
+def seed_state() -> Callable[[dict[str, float]], ObjectiveRecord]:
+    def build(seed: dict[str, float]) -> ObjectiveRecord:
+        return ObjectiveRecord([seed, {}])
+
+    return build
 
 
 @pytest.fixture
