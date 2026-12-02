@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-* Recorded no floor case for a check that the seed fails on every row, instead of raising (PR #9)
+* Recorded no floor case for a check that the seed fails on every row, instead of raising (PR #10)
 
 ## 0.1.0rc1
 
