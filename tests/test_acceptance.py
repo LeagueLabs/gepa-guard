@@ -2,7 +2,12 @@ from typing import Any
 
 import pytest
 
-from gepa_guard import GuardedAcceptance, ProtectedFloor, UnguardedMergeError
+from gepa_guard import (
+    FloorConfig,
+    GuardedAcceptance,
+    ProtectedFloor,
+    UnguardedMergeError,
+)
 
 STATE = object()
 NO_REJECTION = "no rejection was recorded for this proposal"
@@ -153,15 +158,31 @@ class TestShouldAccept:
         assert not guard.should_accept(clean_proposal, STATE)
         assert (guard.stats.vetoed_by_base, floor.evaluations) == (1, before)
 
+    @pytest.mark.parametrize(
+        ("size", "text", "regressed"),
+        [
+            (1, "breaks-e2", {"emergency": 1, "encoding": 0}),
+            (3, "breaks-all", {"emergency": 2, "encoding": 1}),
+        ],
+    )
     def test_floor_regression_is_rejected(
-        self, guard: GuardedAcceptance, make_proposal: Any
+        self,
+        accepting: Any,
+        model: Any,
+        rows: list[dict[str, str]],
+        protected: tuple[str, ...],
+        make_proposal: Any,
+        size: int,
+        text: str,
+        regressed: dict[str, int],
     ) -> None:
-        proposal = make_proposal(
-            [{"emergency": 1.0}], [{"emergency": 1.0}], text="breaks-e2"
-        )
+        floor = ProtectedFloor(model, rows, protected, FloorConfig(batch_size=size))
+        floor.measure({"prompt": "seed"})
+        guard = GuardedAcceptance(accepting, protected, floor=floor)
+        proposal = make_proposal([{"emergency": 1.0}], [{"emergency": 1.0}], text=text)
         assert not guard.should_accept(proposal, STATE)
-        assert (guard.stats.vetoed_floor, guard.stats.regressed["emergency"]) == (1, 1)
-        assert guard.stats.overrode_base == 1
+        assert guard.stats.vetoed_floor == guard.stats.overrode_base == 1
+        assert {name: guard.stats.regressed[name] for name in protected} == regressed
 
     @pytest.mark.parametrize("text", ["unscored-e1", "missing-e1"])
     def test_unscored_floor_case_is_unverifiable(
@@ -303,6 +324,22 @@ class TestRejectReason:
         proposal = make_proposal([{}], [{}], text="breaks-both")
         guard.should_accept(proposal, STATE)
         expected = "on emergency at row 0, encoding at row 0"
+        assert expected in guard.reject_reason(proposal, STATE)
+
+    def test_names_every_regressed_floor_row_of_the_batch(
+        self,
+        accepting: Any,
+        model: Any,
+        rows: list[dict[str, str]],
+        protected: tuple[str, ...],
+        make_proposal: Any,
+    ) -> None:
+        floor = ProtectedFloor(model, rows, protected, FloorConfig(batch_size=3))
+        floor.measure({"prompt": "seed"})
+        guard = GuardedAcceptance(accepting, protected, floor=floor)
+        proposal = make_proposal([{}], [{}], text="breaks-all")
+        guard.should_accept(proposal, STATE)
+        expected = "on emergency at row 0, emergency at row 1, encoding at row 2"
         assert expected in guard.reject_reason(proposal, STATE)
 
     def test_acceptance_clears_an_earlier_rejection(
