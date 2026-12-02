@@ -185,9 +185,9 @@ override GEPA.
   same prompt causes false rejections. Make the task model as deterministic
   as you can, for example with temperature 0.
 - **A score for each floor check.** At least one floor row must score each
-  protected check. `ProtectedFloor.measure` raises `ValueError` for a check
-  that no row scores, for example a misspelled name. A check that the seed
-  fails on every row is allowed.
+  protected check. `ProtectedFloor.measure` and `measure_scores` raise
+  `ValueError` for a check that no row scores, for example a misspelled
+  name. A check that the seed fails on every row is allowed.
 - **A `valset` score for each protected check.** At least one `valset` row
   must score each protected check. The guard raises `ValueError` at its first
   decision when the seed has no `valset` score for a protected name, for
@@ -204,8 +204,8 @@ override GEPA.
 
 ## Reading the run record
 
-`guard.stats` is a `VetoStats`. Its counts match the columns of the guarded
-proposal outcomes table in the paper.
+`guard.stats` is a `VetoStats`. Its counts include every column of the
+guarded proposal outcomes table in the paper.
 
 | Field | Meaning |
 |---|---|
