@@ -275,9 +275,26 @@ class TestBatches:
         batched.regressions(candidate("breaks-all"))
         assert model.calls[2:] == [2]
 
-    def test_reports_the_first_regressed_row(self, batched: ProtectedFloor) -> None:
-        found = batched.regressions(candidate("breaks-all"))
-        assert found == (FloorRegression(0, "emergency"),)
+    @pytest.mark.parametrize(
+        ("size", "expected"),
+        [
+            (1, [(0, "emergency")]),
+            (2, [(0, "emergency"), (1, "emergency")]),
+            (3, [(0, "emergency"), (1, "emergency"), (2, "encoding")]),
+        ],
+    )
+    def test_reports_every_regressed_row_of_the_batch(
+        self,
+        model: Any,
+        rows: list[dict[str, str]],
+        protected: tuple[str, ...],
+        size: int,
+        expected: list[tuple[int, str]],
+    ) -> None:
+        floor = ProtectedFloor(model, rows, protected, FloorConfig(batch_size=size))
+        floor.measure(candidate("seed"))
+        found = floor.regressions(candidate("breaks-all"))
+        assert found == tuple(FloorRegression(*case) for case in expected)
 
     def test_scores_every_batch_of_a_holding_candidate(
         self, batched: ProtectedFloor, model: Any
@@ -292,7 +309,11 @@ class TestBatches:
         floor.measure(candidate("seed"))
         floor.regressions(candidate("breaks-e2-x1"))
         found = floor.regressions(candidate("breaks-e1-x1"))
-        assert found == (FloorRegression(2, "encoding"),)
+        assert model.scored[6:] == ["e2", "x1", "e1"]
+        assert [(case.row, case.check) for case in found] == [
+            (0, "emergency"),
+            (2, "encoding"),
+        ]
 
 
 class TestFromAdapter:
@@ -490,11 +511,22 @@ class TestKnownScores:
         known_floor.regressions(candidate("holds"), {"a": {"emergency": 1.0}})
         assert known_floor.evaluations == 3 + 2
 
-    def test_finds_a_regression_without_scoring(
-        self, known_floor: ProtectedFloor, model: Any
+    @pytest.mark.parametrize(
+        ("known", "regressed"),
+        [
+            ({"b": {"emergency": 0.0}}, [1]),
+            ({"c": {"encoding": 0.0}, "a": {"emergency": 0.0}}, [0, 2]),
+        ],
+    )
+    def test_finds_every_known_regression_without_scoring(
+        self,
+        known_floor: ProtectedFloor,
+        model: Any,
+        known: dict[str, dict[str, float]],
+        regressed: list[int],
     ) -> None:
-        found = known_floor.regressions(candidate("holds"), {"b": {"emergency": 0.0}})
-        assert found == (FloorRegression(1, "emergency"),)
+        found = known_floor.regressions(candidate("holds"), known)
+        assert [regression.row for regression in found] == regressed
         assert model.scored[3:] == []
 
     def test_known_regression_counts_as_a_failure(

@@ -237,11 +237,11 @@ class ProtectedFloor:
     ) -> tuple[FloorRegression, ...]:
         """Return the protected checks the reference passed and the candidate fails.
 
-        Rows with known scores are checked first and are not scored. Other
-        rows are scored in batches of `FloorConfig.batch_size`. Checking stops
-        after the first batch with a regression or a missing score. Rows that
-        regressed before are scored first. A result with a missing score is not
-        cached.
+        Rows with known scores are checked first, as one batch, and are not
+        scored. Other rows are scored in batches of `FloorConfig.batch_size`.
+        Checking stops after the first batch with a regression or a missing
+        score. Rows that regressed before are scored first. A result with a
+        missing score is not cached.
 
         Parameters
         ----------
@@ -256,7 +256,8 @@ class ProtectedFloor:
         -------
         tuple of FloorRegression
             Empty when the candidate holds the floor. Otherwise the failed
-            checks of the first regressed row.
+            checks of every regressed row in the first batch with a
+            regression, in row order.
 
         Raises
         ------
@@ -324,19 +325,19 @@ class ProtectedFloor:
         key = candidate_fingerprint(candidate)
         if key in self._cache:
             return self._cache[key]
-        found = self._first_regression(self._required, candidate, known)
+        found = self._find_regressions(self._required, candidate, known)
         self._remember(key, found)
         return found
 
-    def _first_regression(
+    def _find_regressions(
         self,
         required: Mapping[int, tuple[str, ...]],
         candidate: Mapping[str, str],
         known: Mapping[Any, Mapping[str, float | None]],
     ) -> tuple[FloorRegression, ...]:
-        """Return the failed checks of the first regressed row.
+        """Return the failed checks of the first batch with a regression.
 
-        Rows with known scores come first, in row order. Scored rows follow in
+        Rows with known scores come first, as one batch. Scored rows follow in
         priority order. A regressed row is checked first for the next candidate.
         """
         reused = {
@@ -346,7 +347,7 @@ class ProtectedFloor:
             and data_id in known
             and not any(is_unscored(known[data_id], name) for name in required[index])
         }
-        if found := self._first_lost(required, reused.items()):
+        if found := self._lost_in_batch(required, reused.items()):
             return found
         order = sorted(
             (row for row in required if row not in reused),
@@ -354,16 +355,16 @@ class ProtectedFloor:
         )
         for batch in self._batches(order):
             scored = zip(batch, self._score(batch, candidate), strict=True)
-            if found := self._first_lost(required, scored):
+            if found := self._lost_in_batch(required, scored):
                 return found
         return ()
 
-    def _first_lost(
+    def _lost_in_batch(
         self,
         required: Mapping[int, tuple[str, ...]],
         batch: Iterable[tuple[int, Mapping[str, float | None]]],
     ) -> tuple[FloorRegression, ...]:
-        """Return the failed checks of the first regressed row of one batch.
+        """Return the failed checks of every regressed row of one batch, by row.
 
         Raises `UnscoredCheckError` when the batch has no regression and has
         no score for a required check.
@@ -380,7 +381,11 @@ class ProtectedFloor:
             )
         self._failures.update(found[0].row for found in regressed)
         if regressed:
-            return regressed[0]
+            return tuple(
+                regression
+                for found in sorted(regressed, key=lambda found: found[0].row)
+                for regression in found
+            )
         if unscored:
             raise unscored[0]
         return ()

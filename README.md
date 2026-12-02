@@ -117,6 +117,12 @@ guard = GuardedAcceptance(
 )
 ```
 
+The floor scores its rows in batches of `batch_size` and stops after the
+first batch with a regression. It reports every regressed row of that batch.
+With a `batch_size` of at least the number of floor rows, the floor scores
+every row at once and reports every regressed row. Floor `ids` change this,
+as described below.
+
 To score the floor without an adapter, use
 `ProtectedFloor(evaluate, rows, protected=[...])`. `evaluate` takes a sequence
 of rows and a candidate, and returns one objective mapping per row.
@@ -134,7 +140,8 @@ not in the `trainset`.
 The guard then gives the floor the minibatch scores of the candidate. The floor
 uses them for its rows in the minibatch and scores only the other rows. It
 also scores a row when the minibatch has no score for one of its protected
-checks.
+checks. The floor checks the rows with minibatch scores before it scores any
+row. When one of them regresses, the floor reports only those rows.
 
 ```python
 floor = ProtectedFloor.from_adapter(
