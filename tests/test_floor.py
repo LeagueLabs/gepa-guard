@@ -84,11 +84,24 @@ class TestConstruction:
 
 
 class TestMeasure:
+    @pytest.mark.parametrize(
+        ("reference", "expected"),
+        [
+            ("seed", {"emergency": 2, "encoding": 1}),
+            ("breaks-x1", {"emergency": 2, "encoding": 0}),
+            ("breaks-all", {"emergency": 0, "encoding": 0}),
+        ],
+    )
     def test_counts_cases_per_check(
-        self, model: Any, rows: list[dict[str, str]], protected: tuple[str, ...]
+        self,
+        model: Any,
+        rows: list[dict[str, str]],
+        protected: tuple[str, ...],
+        reference: str,
+        expected: dict[str, int],
     ) -> None:
         floor = ProtectedFloor(model, rows, protected)
-        assert floor.measure(candidate("seed")) == {"emergency": 2, "encoding": 1}
+        assert floor.measure(candidate(reference)) == expected
 
     def test_drops_rows_the_reference_fails(
         self, model: Any, rows: list[dict[str, str]], protected: tuple[str, ...]
@@ -98,11 +111,11 @@ class TestMeasure:
         assert (floor.n_rows, floor.n_cases) == (2, 2)
 
     @pytest.mark.parametrize("names", [("emergency", "emergncy"), ("emergncy",)])
-    def test_rejects_a_check_without_cases(
+    def test_rejects_a_misspelled_check(
         self, model: Any, rows: list[dict[str, str]], names: tuple[str, ...]
     ) -> None:
         floor = ProtectedFloor(model, rows, names)
-        with pytest.raises(ValueError, match="'emergncy'"):
+        with pytest.raises(ValueError, match="has a score for 'emergncy'"):
             floor.measure(candidate("seed"))
 
     def test_failed_measure_leaves_floor_unmeasured(
@@ -162,13 +175,26 @@ class TestRegressions:
         floor.regressions(candidate("breaks-all"))
         assert model.scored[3:] == ["e1"]
 
+    @pytest.mark.parametrize(
+        ("names", "reference", "scored"),
+        [
+            (("emergency",), "fails-e2", ["e1"]),
+            (("emergency", "encoding"), "breaks-x1", ["e1", "e2"]),
+            (("emergency", "encoding"), "breaks-all", []),
+        ],
+    )
     def test_never_scores_rows_the_reference_failed(
-        self, model: Any, rows: list[dict[str, str]]
+        self,
+        model: Any,
+        rows: list[dict[str, str]],
+        names: tuple[str, ...],
+        reference: str,
+        scored: list[str],
     ) -> None:
-        floor = ProtectedFloor(model, rows, ("emergency",))
-        floor.measure(candidate("fails-e2"))
-        floor.regressions(candidate("holds"))
-        assert model.scored[3:] == ["e1"]
+        floor = ProtectedFloor(model, rows, names)
+        floor.measure(candidate(reference))
+        assert floor.regressions(candidate("holds")) == ()
+        assert model.scored[3:] == scored
 
     def test_checks_previous_failures_first(
         self, floor: ProtectedFloor, model: Any
@@ -399,12 +425,24 @@ class TestMeasureScores:
         with pytest.raises(ValueError, match=r"non-binary score 0\.5 for 'emergency'"):
             floor.measure_scores(scores)
 
-    def test_rejects_a_check_without_cases(
+    def test_records_a_check_without_cases(
         self, model: Any, rows: list[dict[str, str]], protected: tuple[str, ...]
     ) -> None:
         floor = ProtectedFloor(model, rows, protected)
         scores = [{"emergency": 1.0}, {"emergency": 1.0}, {"encoding": 0.0}]
-        with pytest.raises(ValueError, match="no row of 'encoding'"):
+        assert floor.measure_scores(scores) == {"emergency": 2, "encoding": 0}
+
+    @pytest.mark.parametrize("unscored", [{}, {"encoding": None}])
+    def test_rejects_a_check_without_scores(
+        self,
+        model: Any,
+        rows: list[dict[str, str]],
+        protected: tuple[str, ...],
+        unscored: dict[str, float | None],
+    ) -> None:
+        floor = ProtectedFloor(model, rows, protected)
+        scores = [{"emergency": 1.0}, {"emergency": 1.0}, unscored]
+        with pytest.raises(ValueError, match="has a score for 'encoding'"):
             floor.measure_scores(scores)
         assert not floor.measured
 

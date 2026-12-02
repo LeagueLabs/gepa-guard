@@ -156,6 +156,10 @@ fails rejects the proposal.
 4. **Floor**: the candidate must keep every protected pass of the seed on the
    floor rows, when a floor is given.
 
+The floor protects only what the seed passed. A check that the seed fails on
+every floor row has no floor case. The minibatch check still protects it. A
+pass that a later candidate gains is protected only in the minibatch.
+
 A missing score never counts as a pass. When the candidate has no score for a
 protected pass of its parent, or of the seed on the floor, and has no
 regression, the proposal is *unverifiable* and is rejected. A check that is
@@ -173,9 +177,10 @@ override GEPA.
 - **Deterministic scores.** A check that passes and fails at random on the
   same prompt causes false rejections. Make the task model as deterministic
   as you can, for example with temperature 0.
-- **A seed that passes.** The guard protects only what the parent or the seed
-  passed. `ProtectedFloor.measure` raises `ValueError` when the seed passes no
-  row of a protected check.
+- **A score for each floor check.** At least one floor row must score each
+  protected check. `ProtectedFloor.measure` raises `ValueError` for a check
+  that no row scores, for example a misspelled name. A check that the seed
+  fails on every row is allowed.
 - **No merges.** gepa accepts merged candidates without the acceptance
   criterion. Keep `use_merge=False`, the default of `gepa.optimize`. With
   `optimize_anything`, leave `GEPAConfig.merge` unset. If the gepa state holds

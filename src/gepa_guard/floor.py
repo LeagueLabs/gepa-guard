@@ -181,14 +181,15 @@ class ProtectedFloor:
         Returns
         -------
         dict of str to int
-            Recorded cases per protected check.
+            Recorded cases per protected check. A check that the reference
+            fails on every row has 0 cases.
 
         Raises
         ------
         ValueError
-            If the reference passes no row of a protected check, or if
-            `evaluate` returns the wrong number of results or a protected
-            score that is not 0, 1 or None. The floor then keeps its earlier state.
+            If no row has a score for a protected check, or if `evaluate`
+            returns the wrong number of results or a protected score that is
+            not 0, 1 or None. The floor then keeps its earlier state.
         """
         with self._lock:
             return self._measure(reference)
@@ -209,14 +210,15 @@ class ProtectedFloor:
         Returns
         -------
         dict of str to int
-            Recorded cases per protected check.
+            Recorded cases per protected check. A check that the reference
+            fails on every row has 0 cases.
 
         Raises
         ------
         ValueError
             If `scores` does not hold one mapping per row, if a protected score
-            is not 0, 1 or None, or if the reference passes no row of a
-            protected check. The floor then keeps its earlier state.
+            is not 0, 1 or None, or if no row has a score for a protected
+            check. The floor then keeps its earlier state.
         """
         if len(scores) != len(self._rows):
             raise ValueError(
@@ -286,22 +288,26 @@ class ProtectedFloor:
     ) -> dict[str, int]:
         """Record the checks the reference passed, from validated scores."""
         required: dict[int, tuple[str, ...]] = {}
+        seen: set[str] = set()
         for index, objectives in scored:
+            seen.update(
+                name for name in self.protected if not is_unscored(objectives, name)
+            )
             passed = tuple(
                 name for name in self.protected if is_pass(objectives.get(name))
             )
             if passed:
                 required[index] = passed
+        missing = ", ".join(repr(name) for name in self.protected if name not in seen)
+        if missing:
+            raise ValueError(
+                f"no row of the floor has a score for {missing}. "
+                "Check the protected names and the evaluate function."
+            )
         counts = {
             name: sum(name in checks for checks in required.values())
             for name in self.protected
         }
-        missing = ", ".join(repr(name) for name, count in counts.items() if not count)
-        if missing:
-            raise ValueError(
-                f"the reference passed no row of {missing}. "
-                "Check the protected names and the evaluate function."
-            )
         self._required = required
         self._failures.clear()
         self._cache.clear()
