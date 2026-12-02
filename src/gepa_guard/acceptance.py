@@ -204,6 +204,7 @@ class GuardedAcceptance:
             )
         except UnscoredCheckError as error:
             self.stats.vetoed_unverifiable += 1
+            self.stats.vetoed_floor_unverifiable += 1
             return _Decision(proposal, False, _unverifiable_reason(str(error)))
         if regressions:
             self.stats.vetoed_floor += 1

@@ -211,6 +211,7 @@ proposal outcomes table in the paper.
 |---|---|
 | `proposals`, `accepted` | Proposals decided and accepted |
 | `vetoed_unverifiable` | Rejected because the protected scores could not be read, or had no score for a protected pass |
+| `vetoed_floor_unverifiable` | The part of `vetoed_unverifiable` where the floor had no score for a protected pass of the seed |
 | `vetoed_subsample` | Rejected for a protected regression in the minibatch |
 | `vetoed_by_base` | Rejected by the base criterion |
 | `vetoed_floor` | Rejected for a protected regression in the floor |
