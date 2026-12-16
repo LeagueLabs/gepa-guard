@@ -69,6 +69,19 @@ class VetoStats:
     vetoed_floor_unverifiable : int
         Proposals rejected because the floor had no score for a pass of the
         reference. They are also counted in `vetoed_unverifiable`.
+    minibatch_tolerance : int
+        Protected passes of the parent that a candidate may lose in the
+        minibatch.
+    floor_tolerance : int
+        Protected passes of the reference that a candidate may lose in the
+        floor.
+    tolerated_subsample : collections.Counter
+        Minibatch losses of the proposals that passed the minibatch check,
+        per check.
+    tolerated_floor : collections.Counter
+        Floor losses of the accepted proposals, per check.
+    accepted_with_loss : int
+        Accepted proposals with at least one tolerated loss.
     """
 
     proposals: int = 0
@@ -81,6 +94,11 @@ class VetoStats:
     checked: Counter[str] = field(default_factory=Counter)
     regressed: Counter[str] = field(default_factory=Counter)
     vetoed_floor_unverifiable: int = 0
+    minibatch_tolerance: int = 0
+    floor_tolerance: int = 0
+    tolerated_subsample: Counter[str] = field(default_factory=Counter)
+    tolerated_floor: Counter[str] = field(default_factory=Counter)
+    accepted_with_loss: int = 0
 
     @property
     def vetoed_by_guard(self) -> int:
@@ -103,9 +121,10 @@ class VetoStats:
         -------
         dict
             Every count, `vetoed_by_guard` and `overrode_base`. `checked` and
-            `regressed` are sorted by check name.
+            `regressed` are sorted by check name. A `tolerance` block with the
+            budgets and the tolerated counts is added when a budget is above 0.
         """
-        return {
+        counts = {
             "proposals": self.proposals,
             "accepted": self.accepted,
             "vetoed_by_guard": self.vetoed_by_guard,
@@ -118,4 +137,17 @@ class VetoStats:
             "overrode_base": self.overrode_base,
             "checked": dict(sorted(self.checked.items())),
             "regressed": dict(sorted(self.regressed.items())),
+        }
+        if self.minibatch_tolerance or self.floor_tolerance:
+            counts["tolerance"] = self._tolerance()
+        return counts
+
+    def _tolerance(self) -> dict[str, Any]:
+        """Return the budgets and the tolerated counts."""
+        return {
+            "minibatch": self.minibatch_tolerance,
+            "floor": self.floor_tolerance,
+            "tolerated_subsample": dict(sorted(self.tolerated_subsample.items())),
+            "tolerated_floor": dict(sorted(self.tolerated_floor.items())),
+            "accepted_with_loss": self.accepted_with_loss,
         }

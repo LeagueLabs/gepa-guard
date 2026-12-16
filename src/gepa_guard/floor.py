@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from typing import Any, Protocol, Self
 
 from gepa_guard._fingerprint import candidate_fingerprint
-from gepa_guard._scores import is_pass, is_score, is_unscored, protected_names
+from gepa_guard._scores import (
+    is_pass,
+    is_score,
+    is_unscored,
+    loss_budget,
+    protected_names,
+)
 from gepa_guard.exceptions import UnscoredCheckError
 from gepa_guard.records import FloorRegression
 
@@ -46,15 +52,20 @@ class FloorConfig:
         Number of candidates whose results are kept. 0 turns the cache off.
     batch_size : int, default 1
         Number of rows passed to one call of the evaluator.
+    tolerance : int, default 0
+        Number of protected cases of the reference that a candidate may lose
+        and still hold the floor.
 
     Raises
     ------
     ValueError
-        If `cache_size` is negative or `batch_size` is below 1.
+        If `cache_size` is negative, `batch_size` is below 1, or `tolerance`
+        is not an integer of 0 or more.
     """
 
     cache_size: int = 128
     batch_size: int = 1
+    tolerance: int = 0
 
     def __post_init__(self) -> None:
         """Validate the settings."""
@@ -62,6 +73,7 @@ class FloorConfig:
             raise ValueError("cache_size must be zero or positive")
         if self.batch_size < 1:
             raise ValueError("batch_size must be at least 1")
+        loss_budget("tolerance", self.tolerance)
 
 
 class ProtectedFloor:
@@ -255,9 +267,8 @@ class ProtectedFloor:
         Returns
         -------
         tuple of FloorRegression
-            Empty when the candidate holds the floor. Otherwise the failed
-            checks of every regressed row in the first batch with a
-            regression, in row order.
+            Empty when the candidate holds the floor. Otherwise the result of
+            `losses`.
 
         Raises
         ------
@@ -270,8 +281,49 @@ class ProtectedFloor:
             If `evaluate` returns the wrong number of results, or if a scored
             or known protected score is not 0, 1 or None.
         """
+        found = self.losses(candidate, known)
+        return found if len(found) > self.config.tolerance else ()
+
+    def losses(
+        self,
+        candidate: Mapping[str, str],
+        known: Mapping[Any, Mapping[str, float | None]] | None = None,
+    ) -> tuple[FloorRegression, ...]:
+        """Return the protected checks of the reference that the candidate failed.
+
+        Rows are checked as in `regressions`. Checking stops after the first
+        batch that takes the losses past `FloorConfig.tolerance`, or after the
+        first batch with a missing score and no more losses than that. A
+        candidate that holds the floor is checked on every row.
+
+        Parameters
+        ----------
+        candidate : mapping of str to str
+            The candidate to check.
+        known : mapping of hashable to mapping of str to float or None, optional
+            Objective scores of the candidate, keyed by gepa data id, as in
+            `regressions`.
+
+        Returns
+        -------
+        tuple of FloorRegression
+            The failed checks of every row checked, in row order. The
+            candidate holds the floor when there are at most
+            `FloorConfig.tolerance` of them.
+
+        Raises
+        ------
+        RuntimeError
+            If `measure` was not called first.
+        UnscoredCheckError
+            If a batch has no score for a check that the reference passed and
+            the losses so far are within `FloorConfig.tolerance`.
+        ValueError
+            If `evaluate` returns the wrong number of results, or if a scored
+            or known protected score is not 0, 1 or None.
+        """
         with self._lock:
-            return self._regressions(candidate, known or {})
+            return self._losses(candidate, known or {})
 
     def _measure(self, reference: Mapping[str, str]) -> dict[str, int]:
         """Score every row with the reference and record the checks it passed."""
@@ -314,28 +366,49 @@ class ProtectedFloor:
         self._cache.clear()
         return counts
 
-    def _regressions(
+    def _losses(
         self,
         candidate: Mapping[str, str],
         known: Mapping[Any, Mapping[str, float | None]],
     ) -> tuple[FloorRegression, ...]:
-        """Return the regressions of a candidate, from the cache when possible."""
+        """Return the losses of a candidate, from the cache when possible."""
         if self._required is None:
             raise RuntimeError("call measure() with a reference candidate first")
         key = candidate_fingerprint(candidate)
         if key in self._cache:
             return self._cache[key]
-        found = self._find_regressions(self._required, candidate, known)
+        found = self._find_losses(self._required, candidate, known)
         self._remember(key, found)
         return found
 
-    def _find_regressions(
+    def _find_losses(
         self,
         required: Mapping[int, tuple[str, ...]],
         candidate: Mapping[str, str],
         known: Mapping[Any, Mapping[str, float | None]],
     ) -> tuple[FloorRegression, ...]:
-        """Return the failed checks of the first batch with a regression.
+        """Return the failed checks of the rows checked, by row.
+
+        Raises `UnscoredCheckError` for the first batch with a missing score
+        while the losses are within the tolerance.
+        """
+        lost: list[FloorRegression] = []
+        for batch in self._checked_batches(required, candidate, known):
+            found, unscored = self._lost_in_batch(required, batch)
+            lost.extend(found)
+            if len(lost) > self.config.tolerance:
+                break
+            if unscored:
+                raise unscored[0]
+        return tuple(sorted(lost, key=lambda regression: regression.row))
+
+    def _checked_batches(
+        self,
+        required: Mapping[int, tuple[str, ...]],
+        candidate: Mapping[str, str],
+        known: Mapping[Any, Mapping[str, float | None]],
+    ) -> Iterator[list[tuple[int, Mapping[str, float | None]]]]:
+        """Yield the scores of each batch of floor rows, scoring them lazily.
 
         Rows with known scores come first, as one batch. Scored rows follow in
         priority order. A regressed row is checked first for the next candidate.
@@ -347,48 +420,34 @@ class ProtectedFloor:
             and data_id in known
             and not any(is_unscored(known[data_id], name) for name in required[index])
         }
-        if found := self._lost_in_batch(required, reused.items()):
-            return found
+        yield list(reused.items())
         order = sorted(
             (row for row in required if row not in reused),
             key=lambda row: (-self._failures[row], row),
         )
         for batch in self._batches(order):
-            scored = zip(batch, self._score(batch, candidate), strict=True)
-            if found := self._lost_in_batch(required, scored):
-                return found
-        return ()
+            yield list(zip(batch, self._score(batch, candidate), strict=True))
 
     def _lost_in_batch(
         self,
         required: Mapping[int, tuple[str, ...]],
         batch: Iterable[tuple[int, Mapping[str, float | None]]],
-    ) -> tuple[FloorRegression, ...]:
-        """Return the failed checks of every regressed row of one batch, by row.
-
-        Raises `UnscoredCheckError` when the batch has no regression and has
-        no score for a required check.
-        """
-        regressed, unscored = [], []
+    ) -> tuple[tuple[FloorRegression, ...], list[UnscoredCheckError]]:
+        """Return the failed checks and the missing scores of one batch."""
+        regressed: list[FloorRegression] = []
+        unscored: list[UnscoredCheckError] = []
         for index, objectives in batch:
             _check_scores(index, self.protected, objectives)
-            if found := _lost(index, required[index], objectives):
-                regressed.append(found)
+            found = _lost(index, required[index], objectives)
+            regressed.extend(found)
+            if found:
+                self._failures[index] += 1
             unscored.extend(
                 UnscoredCheckError(index, name)
                 for name in required[index]
                 if is_unscored(objectives, name)
             )
-        self._failures.update(found[0].row for found in regressed)
-        if regressed:
-            return tuple(
-                regression
-                for found in sorted(regressed, key=lambda found: found[0].row)
-                for regression in found
-            )
-        if unscored:
-            raise unscored[0]
-        return ()
+        return tuple(regressed), unscored
 
     def _batches(self, indices: Sequence[int]) -> Iterator[Sequence[int]]:
         """Split row indices into batches of `FloorConfig.batch_size`."""

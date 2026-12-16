@@ -102,3 +102,28 @@ def is_score(score: Any) -> bool:
         True for None and for the values that `is_binary` accepts.
     """
     return score is None or is_binary(score)
+
+
+def loss_budget(name: str, value: Any) -> int:
+    """Return a number of allowed losses after checking it.
+
+    Parameters
+    ----------
+    name : str
+        Name of the setting, used in the error message.
+    value : Any
+        The number of protected cases a candidate may lose.
+
+    Returns
+    -------
+    int
+        The value.
+
+    Raises
+    ------
+    ValueError
+        If `value` is not an integer, is a bool or is negative.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be an integer of 0 or more, got {value!r}")
+    return value

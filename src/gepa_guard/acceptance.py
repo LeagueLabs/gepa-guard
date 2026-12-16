@@ -6,6 +6,7 @@ from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol, runtime_checkable
 
+from gepa_guard._scores import loss_budget
 from gepa_guard._subsample import SubsampleCheck
 from gepa_guard.exceptions import UnguardedMergeError, UnscoredCheckError
 from gepa_guard.floor import ProtectedFloor
@@ -48,8 +49,9 @@ class GuardedAcceptance:
 
     The checks run in this order. The protected checks must be readable, with
     scores of 0, 1 or None. The candidate must keep every protected pass of
-    its parent in the minibatch. The base criterion must accept. The candidate
-    must hold the floor, when one is given. The first check that fails rejects
+    its parent in the minibatch, except for at most `minibatch_tolerance` of
+    them. The base criterion must accept. The candidate must hold the floor,
+    when one is given. The first check that fails rejects
     the candidate. A check that is left out or is None has no score. A
     missing score for a pass of the parent or the reference, with no
     regression, makes the proposal unverifiable. After a minibatch veto, the
@@ -66,6 +68,9 @@ class GuardedAcceptance:
     floor : ProtectedFloor, optional
         Measured floor that accepted candidates must hold. The guard gives it
         the minibatch scores of the candidate.
+    minibatch_tolerance : int, default 0
+        Number of protected passes of the parent that a candidate may lose in
+        the minibatch.
 
     Attributes
     ----------
@@ -77,7 +82,8 @@ class GuardedAcceptance:
     ValueError
         If `protected` is a string, holds no names, or holds an empty or
         non-string name. Also if `floor` is not measured or protects other
-        names than `protected`.
+        names than `protected`, or if `minibatch_tolerance` is not an integer
+        of 0 or more.
     """
 
     _max_pending: ClassVar[int] = 1024
@@ -87,13 +93,21 @@ class GuardedAcceptance:
         base: BaseCriterion,
         protected: Iterable[str],
         floor: ProtectedFloor | None = None,
+        minibatch_tolerance: int = 0,
     ) -> None:
-        self._subsample = SubsampleCheck(protected)
+        self.minibatch_tolerance = loss_budget(
+            "minibatch_tolerance", minibatch_tolerance
+        )
+        self._subsample = SubsampleCheck(protected, self.minibatch_tolerance)
         if floor is not None:
             _check_floor(floor, self._subsample.protected)
         self.base = base
         self.floor = floor
-        self.stats = VetoStats(checked=Counter(dict.fromkeys(self.protected, 0)))
+        self.stats = VetoStats(
+            checked=Counter(dict.fromkeys(self.protected, 0)),
+            minibatch_tolerance=self.minibatch_tolerance,
+            floor_tolerance=0 if floor is None else floor.config.tolerance,
+        )
         self._pending: dict[int, _Decision] = {}
         self._lock = threading.Lock()
 
@@ -179,24 +193,29 @@ class GuardedAcceptance:
             reason = _unverifiable_reason(problem)
             return _Decision(proposal, False, reason)
         self.stats.checked.update(finding.checked)
-        if finding.regressions:
+        if len(finding.regressions) > self.minibatch_tolerance:
             self.stats.vetoed_subsample += 1
             self.stats.regressed.update(
                 regression.check for regression in finding.regressions
             )
             if self.base.should_accept(proposal, state):
                 self.stats.vetoed_subsample_base_accepted += 1
-            return _Decision(proposal, False, _minibatch_reason(finding.regressions))
+            reason = _minibatch_reason(finding.regressions, self.minibatch_tolerance)
+            return _Decision(proposal, False, reason)
+        self.stats.tolerated_subsample.update(
+            regression.check for regression in finding.regressions
+        )
         if not self.base.should_accept(proposal, state):
             self.stats.vetoed_by_base += 1
             return _Decision(proposal, False, self._base_reason(proposal, state))
-        return self._decide_floor(proposal)
+        return self._decide_floor(proposal, bool(finding.regressions))
 
-    def _decide_floor(self, proposal: Any) -> _Decision:
+    def _decide_floor(self, proposal: Any, lost_in_minibatch: bool) -> _Decision:
         """Check the floor for a proposal the other checks accepted."""
+        tolerance = 0 if self.floor is None else self.floor.config.tolerance
         try:
-            regressions = (
-                self.floor.regressions(
+            losses = (
+                self.floor.losses(
                     proposal.candidate, _minibatch_scores(proposal, self.protected)
                 )
                 if self.floor is not None
@@ -206,11 +225,14 @@ class GuardedAcceptance:
             self.stats.vetoed_unverifiable += 1
             self.stats.vetoed_floor_unverifiable += 1
             return _Decision(proposal, False, _unverifiable_reason(str(error)))
-        if regressions:
+        if len(losses) > tolerance:
             self.stats.vetoed_floor += 1
-            self.stats.regressed.update(regression.check for regression in regressions)
-            return _Decision(proposal, False, _floor_reason(regressions))
+            self.stats.regressed.update(regression.check for regression in losses)
+            return _Decision(proposal, False, _floor_reason(losses, tolerance))
         self.stats.accepted += 1
+        self.stats.tolerated_floor.update(regression.check for regression in losses)
+        if lost_in_minibatch or losses:
+            self.stats.accepted_with_loss += 1
         return _Decision(proposal, True, "accepted")
 
     def _floor_problem(self, proposal: Any) -> str | None:
@@ -285,13 +307,14 @@ def _merged_candidate(state: Any) -> int | None:
     )
 
 
-def _minibatch_reason(regressions: Sequence[Regression]) -> str:
+def _minibatch_reason(regressions: Sequence[Regression], tolerance: int) -> str:
     """Describe protected regressions in the minibatch."""
     cases = ", ".join(
         f"{regression.check} at row {regression.row}{_data_id_note(regression)}"
         for regression in regressions
     )
-    return f"rejected: protected regression in the minibatch on {cases}"
+    reason = f"rejected: protected regression in the minibatch on {cases}"
+    return reason + _tolerance_note(len(regressions), tolerance)
 
 
 def _data_id_note(regression: Regression) -> str:
@@ -304,9 +327,15 @@ def _unverifiable_reason(problem: str) -> str:
     return f"rejected: protected checks could not be verified ({problem})"
 
 
-def _floor_reason(regressions: Sequence[FloorRegression]) -> str:
+def _floor_reason(regressions: Sequence[FloorRegression], tolerance: int) -> str:
     """Describe protected regressions in the floor."""
     cases = ", ".join(
         f"{regression.check} at row {regression.row}" for regression in regressions
     )
-    return f"rejected: protected regression in the floor on {cases}"
+    reason = f"rejected: protected regression in the floor on {cases}"
+    return reason + _tolerance_note(len(regressions), tolerance)
+
+
+def _tolerance_note(losses: int, tolerance: int) -> str:
+    """Describe the losses against the tolerance, when there is one."""
+    return f" ({losses} losses, {tolerance} allowed)" if tolerance else ""

@@ -42,13 +42,15 @@ class SubsampleCheck:
     candidate does not keep is a regression. A check that is left out or is
     None has no score. Proposals whose evaluations are missing or misaligned,
     or hold a protected score that is not 0, 1 or None, cannot be checked. A
-    proposal without regressions also cannot be checked when the candidate
-    has no score for a pass of its parent.
+    proposal with at most `tolerance` regressions also cannot be checked when
+    the candidate has no score for a pass of its parent.
 
     Parameters
     ----------
     protected : iterable of str
         Objective names to protect.
+    tolerance : int, default 0
+        Number of regressions a candidate may have and still pass.
 
     Raises
     ------
@@ -57,8 +59,9 @@ class SubsampleCheck:
         non-string name.
     """
 
-    def __init__(self, protected: Iterable[str]) -> None:
+    def __init__(self, protected: Iterable[str], tolerance: int = 0) -> None:
         self.protected = protected_names(protected)
+        self.tolerance = tolerance
 
     def inspect(self, proposal: Any) -> SubsampleFinding:
         """Return what the check found for a proposal.
@@ -83,7 +86,8 @@ class SubsampleCheck:
             return SubsampleFinding(problem=problem)
         ids = getattr(proposal, "subsample_indices", None)
         regressions = self._regressions(before, after, ids)
-        if not regressions and (problem := self._unscored(before, after)):
+        within = len(regressions) <= self.tolerance
+        if within and (problem := self._unscored(before, after)):
             return SubsampleFinding(problem=problem)
         return SubsampleFinding(
             regressions=regressions, checked=self._checked(before, after)
